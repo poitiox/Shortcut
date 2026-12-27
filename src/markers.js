@@ -1,5 +1,5 @@
 /* global map, icon, places, start, state, chosen, manualIds, next, end */
-/* global dx, dy, scale, baseScale, esc, plans, mode, planner */
+/* global dx, dy, scale, baseScale, esc, plans, mode, planner, minutes, radius, mealIds */
 'use strict'
 const circle = (x, y, r, c) =>
   '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + c + '"/>'
@@ -41,6 +41,7 @@ function makeMarker() {
 function prepareMarkers() {
   while (markers.length > places.length) markers.pop()?.node.remove()
   const active = state === 'route'
+  const foodIds = state === 'near' ? mealIds : null
   markerCandidates = []
   places.forEach(([title, x, y, kind], i) => {
     if (i === 12) return
@@ -93,7 +94,12 @@ function prepareMarkers() {
           14,
         )
     }
-    if ((active && !focus) || (manualIds.has(i) && ![start, end, next, chosen].includes(i))) {
+    if (
+      (active && !focus) ||
+      (manualIds.has(i) && ![start, end, next, chosen].includes(i)) ||
+      (foodIds && !foodIds.has(i) && i !== start && i !== next) ||
+      (state === 'reach' && minutes(start, i) > radius)
+    ) {
       marker.node.style.display = 'none'
       return
     }
@@ -101,7 +107,7 @@ function prepareMarkers() {
     marker.y = y
     // 先布置轨道站和起终点，普通兴趣点只占用余下空间。
     marker.priority = key || focus || kind === 'rail'
-    marker.minScale = marker.priority ? 0 : i >= 16 ? 0.65 : 0.27
+    marker.minScale = marker.priority || foodIds || state === 'reach' ? 0 : i >= 16 ? 0.65 : 0.27
     markerCandidates.push(marker)
   })
   markerCandidates.sort((a, b) => b.priority - a.priority)

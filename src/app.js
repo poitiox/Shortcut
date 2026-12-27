@@ -1,4 +1,4 @@
-/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale, directoryStatus, refreshDirectory, optionsFor, routeContent, fit, planner */
+/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale, directoryStatus, refreshDirectory, optionsFor, routeContent, fit, planner, anchor, journeyMinutes, reachableSegments, isMealBudgetValid */
 const $ = (id) => document.getElementById(id),
   map = $('map'),
   panel = $('panel'),
@@ -56,8 +56,13 @@ let state = '',
   chosen = 1,
   mode = 0,
   hour = 12,
+  travel = 'fast',
+  radius = 10,
   plans = [],
+  visibleRoads = [],
   swapping = false,
+  budget = 40,
+  stay = 20,
   next = 0,
   walkOnly = false
 const esc = (s) =>
@@ -72,12 +77,36 @@ function route() {
   if (mode >= plans.length) mode = 0
   panel.innerHTML = routeContent(plans, mode, start, end, hour)
 }
+function transport() {
+  return (
+    '<div class="options">' +
+    btn('fast', '步行 + 地铁', travel === 'fast' ? 'active' : '') +
+    btn('walk', '仅步行', travel === 'walk' ? 'active' : '') +
+    '</div>'
+  )
+}
+function minutes(i, j, reverse = false) {
+  return i === j ? 0 : journeyMinutes(planner, anchor(i), anchor(j), travel, reverse)
+}
+
+function coverage() {
+  const from = anchor(start)
+  if (state === 'reach') return reachableSegments(planner, from, travel, radius)
+  const to = anchor(next)
+  if (!to || !isMealBudgetValid(budget, stay)) return []
+  return reachableSegments(planner, from, travel, budget - stay, to)
+}
+
 function center() {
   if (state === 'route' && plans[mode]) {
     const all = [xy(start), xy(end)]
     for (const e of plans[mode].steps)
       all.push(planner.pos[e.a], planner.pos[e.b], ...(e.pts || []))
     return fit(all)
+  }
+  if (['reach', 'near'].includes(state)) {
+    visibleRoads = coverage()
+    return fit([xy(start), ...visibleRoads.flat()])
   }
   stopMotion()
   draw()
@@ -176,7 +205,61 @@ function results() {
           .join('')
       : '<p>没有匹配地点，请换个关键词或点击地图选点。</p>' + btn('home', '返回地图'))
 }
+let mealIds = new Set()
+function refresh() {
+  budget = $('budget').valueAsNumber
+  stay = $('stay').valueAsNumber
+  next = Number($('next').value)
+  const valid = isMealBudgetValid(budget, stay)
+  const meals = []
+  if (valid) {
+    places.forEach((place, id) => {
+      if (place[3] !== 'food') return
+      const outward = minutes(start, id)
+      const onward = minutes(id, next, true)
+      const total = outward + stay + onward
+      if (total <= budget) meals.push({ id, outward, onward, total })
+    })
+    meals.sort((a, b) => a.total - b.total)
+  }
+  mealIds = new Set(meals.map((meal) => meal.id))
+  $('list').innerHTML = !valid
+    ? msg('请输入整数分钟，总时间须大于零，停留须在零与总时间之间。', true)
+    : meals.length
+      ? meals
+          .map(({ id, total, outward, onward }) =>
+            row(
+              'p' + id,
+              'food',
+              esc(placeName(id)) + ' · ' + total + ' 分钟',
+              '去程 ' + outward + ' 分 + 停留 ' + stay + ' 分 + 后程 ' + onward + ' 分',
+            ),
+          )
+          .join('')
+      : msg('时间不够，试试增加总时间或缩短停留。', true)
+  center()
+}
+function updateReach() {
+  radius = +$('radius').value
+  $('minutes').textContent = radius + ' 分钟'
+  let ids = places
+    .map((_, i) => i)
+    .filter((i) => !manualIds.has(i) && i !== start && i !== 12 && minutes(start, i) <= radius)
+    .sort((a, b) => minutes(start, a) - minutes(start, b))
+  $('hits').innerHTML =
+    '<h3>' +
+    ids.length +
+    ' 个可达地点</h3>' +
+    ids
+      .map((i) =>
+        row('p' + i, places[i][3], placeName(i), minutes(start, i) + ' 分钟 · ' + places[i][4]),
+      )
+      .join('')
+  center()
+}
 function show(s) {
+  if (s === 'place' && !swapping && state !== 'place' && state !== 'route')
+    walkOnly = (state === 'near' || state === 'reach') && travel === 'walk'
   if (!['search', 'place'].includes(s)) swapping = false
   clearTimeout(tap)
   state = s
@@ -192,8 +275,21 @@ function show(s) {
   if (s === 'loc')
     panel.innerHTML =
       head(placeName(start), '当前起点') +
+      row('reach', 'clock', '时间可达范围', '按时间查看沿路网可达的地点') +
       row('search', 'search', '选择目的地', '搜索校内与周边地点') +
+      row('near', 'clock', '附近吃什么', '按往返和停留时间筛选餐饮') +
       main('home', '返回地图')
+  if (s === 'reach') {
+    panel.innerHTML =
+      head('时间可达范围', '从 ' + placeName(start) + ' 出发 · 单程估算', 'loc') +
+      transport() +
+      '<div class="box"><label>出行时间 <b id="minutes"></b></label><input type="range" aria-label="出行分钟" id="radius" min="1" max="60" value="' +
+      radius +
+      '"><small>紫色为可达道路及邻域 · 约 75 米／分钟</small></div>' +
+      btn('near', '扣除停留和返程，找附近餐饮', 'primary wide') +
+      '<div id="hits"></div>'
+    updateReach()
+  }
   if (s === 'place')
     panel.innerHTML =
       head(placeName(chosen), '地点详情') +
@@ -208,10 +304,53 @@ function show(s) {
           '</div>') +
       relatedPlaces(chosen)
   if (s === 'route') route()
-  center()
+  if (s === 'near') {
+    if (!isMealBudgetValid(budget, stay)) {
+      budget = 40
+      stay = 20
+    }
+    panel.innerHTML =
+      head('附近吃什么', '从 ' + placeName(start) + ' 出发 · 路网估算', 'loc') +
+      transport() +
+      '<div class="box"><label>总时间（分）<input id="budget" type="number" value="' +
+      budget +
+      '"></label><label>停留（分）<input id="stay" type="number" value="' +
+      stay +
+      '"></label><label>下一站<select id="next">' +
+      [
+        ...new Set([
+          start,
+          0,
+          2,
+          8,
+          1,
+          end,
+          ...places.map((p, i) => (p[3] === 'rail' ? i : null)).filter((i) => i != null),
+        ]),
+      ]
+        .map(
+          (i) =>
+            '<option value="' +
+            i +
+            '" ' +
+            (next === i ? 'selected' : '') +
+            '>' +
+            placeName(i) +
+            '</option>',
+        )
+        .join('') +
+      '</select></label></div><div id="list"></div>'
+    refresh()
+  }
+  if (s !== 'reach' && s !== 'near') center()
 }
 function act(a) {
   if (a === 'retry-directory') return refreshDirectory()
+  if (a === 'fast' || a === 'walk') {
+    travel = a
+    show(state)
+    return
+  }
   if (a === 'reverse') {
     ;[start, end] = [end, start]
     next = start
@@ -270,6 +409,7 @@ function act(a) {
     q.focus()
     return
   }
+  if (a === 'near') next = start
   if (a === 'home') return show('')
   show(a)
 }
@@ -284,11 +424,15 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && document.activeElement === q) panel.querySelector('.row')?.click()
 })
 panel.oninput = (e) => {
+  if (e.target.id === 'radius') {
+    updateReach()
+    return
+  }
   if (e.target.id === 'time') {
     hour = +e.target.value
     $('hour').textContent = hour + ':00'
     draw()
-  }
+  } else if (state === 'near') refresh()
 }
 panel.onchange = (e) => {
   if (e.target.id === 'time') {

@@ -1,4 +1,4 @@
-/* global places, mergePlaces, inArea, state, results, draw, btn, show */
+/* global places, mergePlaces, inArea, state, results, draw, btn, updateReach, refresh, show */
 /* global start:writable, end:writable, chosen:writable, next:writable, manualIds, snaps */
 'use strict'
 
@@ -89,8 +89,10 @@ async function refreshDirectory() {
   else if (!hasFallback) mergePlaces(places, catalog)
   hasFallback = retryDirectory
   if (state === 'search') results()
-  if (replacing && ['place', 'route'].includes(state)) return show(state)
-  draw()
+  if (replacing && ['near', 'place', 'route'].includes(state)) return show(state)
+  if (state === 'reach') updateReach()
+  else if (state === 'near') refresh()
+  else draw()
 }
 
 if (location.protocol !== 'file:') refreshDirectory()
