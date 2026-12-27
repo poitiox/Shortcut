@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { Planner } = require('../src/planner.js')
+const { Planner, detect, group } = require('../src/planner.js')
 const build = () =>
   new Planner({
     nodes: [
@@ -69,5 +69,55 @@ test('返程反图与正向寻路一致', () => {
   assert.equal(
     g.search(5, 'fast', 12, true).cost[0].toFixed(4),
     g.route(0, 5, 'fast').time.toFixed(4),
+  )
+})
+test('核验通道允许缩短路径，关闭后恢复', () => {
+  const g = build()
+  g.shortcut([
+    [0, 0],
+    [150, 0],
+    [300, 0],
+  ])
+  assert.equal(g.route(0, 3, 'walk').time, 4)
+  assert.equal(g.route(0, 3, 'base').time, 8)
+  g.clear()
+  assert.equal(g.route(0, 3, 'walk').time, 8)
+})
+test('偏离已有路段的轨迹计数去重并合并反向记录', () => {
+  const g = build(),
+    pts = [
+      [0, 0],
+      [30, 0],
+      [60, 0],
+      [90, 0],
+      [120, 0],
+      [150, 0],
+      [180, 0],
+      [210, 0],
+      [240, 0],
+      [270, 0],
+      [300, 0],
+    ]
+  const a = detect(g, pts),
+    b = detect(g, pts.slice().reverse())
+  assert.ok(a && b)
+  assert.equal(
+    group([
+      { id: 1, pts: a },
+      { id: 1, pts: a },
+      { id: 2, pts: b },
+    ])[0].count,
+    2,
+  )
+  assert.equal(
+    detect(g, [
+      [0, 0],
+      [0, 30],
+      [0, 60],
+      [0, 90],
+      [0, 120],
+      [0, 150],
+    ]),
+    null,
   )
 })
