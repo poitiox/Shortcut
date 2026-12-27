@@ -1,5 +1,5 @@
-/* global dx, scale, dy, positionMarkers, finishView, state, planner, metric, lineColors, hour, plans, mode, start, end, xy, anchor */
-/* global visibleRoads */
+/* global dx, scale, dy, positionMarkers, finishView, state, hour, planner, metric, lineColors */
+/* global visibleRoads, plans, mode, start, end, xy, anchor, recording, trace */
 'use strict'
 const canvas = document.getElementById('terrain'),
   ctx = canvas.getContext('2d')
@@ -264,5 +264,6 @@ function render(ctx, scale, ox, oy, w, h, dpr, baseOnly) {
         ctx.stroke()
       }
   }
+  if (recording() && trace.length > 1) stroke(trace, '#c15920', 5, [6, 5])
   ctx.restore()
 }
