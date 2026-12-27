@@ -1,4 +1,4 @@
-/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale, directoryStatus, refreshDirectory */
+/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale, directoryStatus, refreshDirectory, optionsFor, routeContent, fit, planner */
 const $ = (id) => document.getElementById(id),
   map = $('map'),
   panel = $('panel'),
@@ -54,8 +54,12 @@ let state = '',
   start = 0,
   end = 1,
   chosen = 1,
+  mode = 0,
+  hour = 12,
+  plans = [],
   swapping = false,
-  next = 0
+  next = 0,
+  walkOnly = false
 const esc = (s) =>
   String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const placeName = (i) => places[i][0],
@@ -63,7 +67,18 @@ const placeName = (i) => places[i][0],
 extendPlaces(places)
 const manualIds = new Set()
 let manualCount = 0
+function route() {
+  plans = optionsFor(start, end, hour, walkOnly)
+  if (mode >= plans.length) mode = 0
+  panel.innerHTML = routeContent(plans, mode, start, end, hour)
+}
 function center() {
+  if (state === 'route' && plans[mode]) {
+    const all = [xy(start), xy(end)]
+    for (const e of plans[mode].steps)
+      all.push(planner.pos[e.a], planner.pos[e.b], ...(e.pts || []))
+    return fit(all)
+  }
   stopMotion()
   draw()
 }
@@ -187,15 +202,38 @@ function show(s) {
       '</p>' +
       (chosen === 12
         ? msg('入口尚未核实，暂不提供步行规划。', true)
-        : '<div class="actions">' + btn('start', '设为起点') + '</div>') +
+        : '<div class="actions">' +
+          btn('start', '设为起点') +
+          btn('plan', icon('route') + '去这里', 'primary') +
+          '</div>') +
       relatedPlaces(chosen)
+  if (s === 'route') route()
   center()
 }
 function act(a) {
   if (a === 'retry-directory') return refreshDirectory()
+  if (a === 'reverse') {
+    ;[start, end] = [end, start]
+    next = start
+    mode = 0
+    show('route')
+    return
+  }
   if (/^p\d+$/.test(a)) {
     chosen = +a.slice(1)
     show('place')
+    return
+  }
+  if (/^m\d$/.test(a)) {
+    mode = +a.slice(1)
+    route()
+    center()
+    return
+  }
+  if (a === 'steps') {
+    $('steps').hidden = !$('steps').hidden
+    panel.querySelector('[data-a=steps]').setAttribute('aria-expanded', String(!$('steps').hidden))
+    panel.scrollTop = $('steps').hidden ? 0 : panel.scrollHeight
     return
   }
   if (a.startsWith('find-')) {
@@ -211,7 +249,25 @@ function act(a) {
   if (a === 'start') {
     start = chosen
     next = start
-    show('loc')
+    mode = 0
+    show(swapping ? 'route' : 'loc')
+    return
+  }
+  if (a === 'plan') {
+    end = chosen
+    mode = 0
+    show('route')
+    return
+  }
+  if (a === 'back') {
+    chosen = end
+    show('place')
+    return
+  }
+  if (a === 'swap') {
+    swapping = true
+    show('search')
+    q.focus()
     return
   }
   if (a === 'home') return show('')
@@ -227,6 +283,19 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') act('home')
   if (e.key === 'Enter' && document.activeElement === q) panel.querySelector('.row')?.click()
 })
+panel.oninput = (e) => {
+  if (e.target.id === 'time') {
+    hour = +e.target.value
+    $('hour').textContent = hour + ':00'
+    draw()
+  }
+}
+panel.onchange = (e) => {
+  if (e.target.id === 'time') {
+    route()
+    center()
+  }
+}
 function selectPoint(x, y) {
   const point = [(x - dx) / scale, (y - dy) / scale]
   if (!inArea(point)) return

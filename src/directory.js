@@ -89,7 +89,7 @@ async function refreshDirectory() {
   else if (!hasFallback) mergePlaces(places, catalog)
   hasFallback = retryDirectory
   if (state === 'search') results()
-  if (replacing && state === 'place') return show(state)
+  if (replacing && ['place', 'route'].includes(state)) return show(state)
   draw()
 }
 

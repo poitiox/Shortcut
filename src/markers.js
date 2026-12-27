@@ -1,5 +1,5 @@
 /* global map, icon, places, start, state, chosen, manualIds, next, end */
-/* global dx, dy, scale, baseScale, esc */
+/* global dx, dy, scale, baseScale, esc, plans, mode, planner */
 'use strict'
 const circle = (x, y, r, c) =>
   '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + c + '"/>'
@@ -27,6 +27,7 @@ world.id = 'world'
 map.append(world)
 const markers = []
 let markerCandidates = [],
+  transfers = [],
   lastLayout = 0,
   lastDetail = -1
 
@@ -39,6 +40,7 @@ function makeMarker() {
 // 只在业务状态变化时更新图标内容。平移不改变地标之间的距离，也不需要重新避让。
 function prepareMarkers() {
   while (markers.length > places.length) markers.pop()?.node.remove()
+  const active = state === 'route'
   markerCandidates = []
   places.forEach(([title, x, y, kind], i) => {
     if (i === 12) return
@@ -50,9 +52,16 @@ function prepareMarkers() {
       markers[i] = { node }
     }
     const marker = markers[i]
-    const focus = state === 'place' && chosen === i
+    const focus = (active && (i === start || i === end)) || (state === 'place' && chosen === i)
     const key = i === start && !focus
-    const text = title.length > 12 ? title.slice(0, 11) + '…' : title
+    const text =
+      active && focus
+        ? i === start
+          ? '起点'
+          : '终点'
+        : title.length > 12
+          ? title.slice(0, 11) + '…'
+          : title
     const style = [text, kind, key, focus].join('/')
     if (marker.style !== style) {
       marker.style = style
@@ -75,9 +84,16 @@ function prepareMarkers() {
           icon(kind, 16) +
           '</g>'
       marker.node.innerHTML =
-        glyph + label(0, kind === 'rail' ? -21 : 33, esc(text), focus ? '#532198' : '#3e304c', 14)
+        glyph +
+        label(
+          0,
+          kind === 'rail' && !active ? -21 : 33,
+          esc(text),
+          focus ? '#532198' : '#3e304c',
+          14,
+        )
     }
-    if (manualIds.has(i) && ![start, end, next, chosen].includes(i)) {
+    if ((active && !focus) || (manualIds.has(i) && ![start, end, next, chosen].includes(i))) {
       marker.node.style.display = 'none'
       return
     }
@@ -93,6 +109,19 @@ function prepareMarkers() {
     const pin = markers[chosen].node
     if (world.lastChild !== pin) world.append(pin)
   }
+  const changes = active ? plans[mode]?.steps.filter((e) => e.kind === 'transfer') || [] : []
+  while (transfers.length > changes.length) transfers.pop().node.remove()
+  changes.forEach((e, i) => {
+    const marker = (transfers[i] ??= { node: makeMarker() })
+    ;[marker.x, marker.y] = planner.pos[e.b]
+    if (marker.station !== e.station) {
+      marker.station = e.station
+      marker.node.innerHTML =
+        circle(0, 0, 7, '#45225d') +
+        circle(0, 0, 4, '#eaf587') +
+        label(0, -14, esc(e.station) + '换乘', '#46235c', 14)
+    }
+  })
   lastLayout = 0
 }
 
@@ -132,4 +161,5 @@ function positionMarkers() {
     occupied.set(col * 10000 + row, { x, y })
     place(m)
   }
+  transfers.forEach(place)
 }
