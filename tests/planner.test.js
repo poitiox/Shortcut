@@ -19,6 +19,17 @@ const build = () =>
       [3, 4],
       [4, 5],
     ],
+    lines: {
+      9: [
+        ['甲', 0, 0, [0]],
+        ['乙', 3000, 0, [4]],
+      ],
+      13: [
+        ['乙', 3000, 0, [4]],
+        ['丙', 5000, 0, [5]],
+      ],
+    },
+    buildings: [],
   })
 test('步行必须沿路网绕行，反向可达', () => {
   const g = build()
@@ -37,4 +48,26 @@ test('同点、断路、超出吸附范围', () => {
   assert.equal(g.route(0, 0).time, 0)
   assert.equal(g.route(0, 6), null)
   assert.equal(g.snap([99999, 0]), null)
+})
+test('换乘重新候车，逐项加总，换乘比纯步行快', () => {
+  const g = build(),
+    r = g.route(0, 5, 'fast')
+  assert.equal(r.wait, 6)
+  assert.equal(r.transfer, 3)
+  assert.equal(r.enter, 2)
+  assert.equal(r.exit, 2)
+  assert.deepEqual(
+    r.steps.filter((s) => s.kind === 'ride').map((s) => s.line),
+    ['9', '13'],
+  )
+  assert.ok(Math.abs(r.time - (r.ride + 13)) < 1e-8)
+  assert.ok(r.time < g.route(0, 5, 'walk').time)
+  assert.equal(g.route(0, 3, 'fast').time, 8)
+})
+test('返程反图与正向寻路一致', () => {
+  const g = build()
+  assert.equal(
+    g.search(5, 'fast', 12, true).cost[0].toFixed(4),
+    g.route(0, 5, 'fast').time.toFixed(4),
+  )
 })
