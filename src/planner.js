@@ -1,7 +1,27 @@
 /* global module */
 'use strict'
 const metric = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1])
-const defaults = { speed: 75 }
+const defaults = { speed: 75, enter: 2, exit: 2, wait: 3, transfer: 3, train: 550, dwell: 0.45 }
+// 工作日双向末班车相邻站时差的均值（分钟），已含经停，避免重复计时。
+const sectionMinutes = {
+  1: ['世界之窗 白石洲 高新园 深大 桃园 大新', [2, 2, 2, 4, 2]],
+  2: ['登良 后海 科苑 红树湾 世界之窗', [2, 3, 3, 3]],
+  9: [
+    '荔林 南油西 南油 南山书城 深大南 粤海门 高新南 红树湾南 深湾',
+    [2, 2, 2.5, 2, 2.5, 2, 3.5, 2],
+  ],
+  11: ['红树湾南 后海 南山', [4.5, 2.5]],
+  12: ['中山公园 南头古城 桃园 南山 南光 南油', [2, 1.5, 2, 2.5, 2]],
+  13: ['人才公园 后海 科苑 粤海门 深大 高新中', [2, 2, 2, 1.5, 2]],
+}
+function interval(line, from, to) {
+  const row = sectionMinutes[line]
+  if (!row) return
+  const stops = row[0].split(' ')
+  const a = stops.indexOf(from),
+    b = stops.indexOf(to)
+  if (a >= 0 && b >= 0 && Math.abs(a - b) === 1) return row[1][Math.min(a, b)]
+}
 class Heap {
   constructor() {
     this.items = []
@@ -98,6 +118,56 @@ class Planner {
       }
       if (comp.size > this.main.size) this.main = comp
     }
+    const platforms = new Map(),
+      c = this.cfg
+    this.platforms = platforms
+    for (const [line, stops] of Object.entries(data.lines)) {
+      let prev
+      for (const [station, x, y, entries, refs = [], track = []] of stops) {
+        const id = this.pos.push([x, y]) - 1
+        this.adj.push([])
+        this.rev.push([])
+        for (const [i, node] of entries.entries()) {
+          const gate = refs[i] || ''
+          this.link(node, id, { kind: 'enter', time: c.enter + c.wait, line, station, gate })
+          this.link(id, node, { kind: 'exit', time: c.exit, line, station, gate })
+        }
+        if (prev) {
+          const m = track.length
+              ? track.slice(1).reduce((sum, p, i) => sum + metric(p, track[i]), 0)
+              : metric(this.pos[prev.id], this.pos[id]),
+            minutes = interval(line, prev.station, station),
+            scheduled = minutes != null && settings.train == null && settings.dwell == null,
+            time = scheduled ? minutes : m / c.train + c.dwell
+          this.link(prev.id, id, {
+            kind: 'ride',
+            line,
+            station,
+            time,
+            scheduled,
+            m,
+            pts: track.slice(1, -1),
+          })
+          this.link(id, prev.id, {
+            kind: 'ride',
+            line,
+            station: prev.station,
+            scheduled,
+            time,
+            m,
+            pts: track.slice(1, -1).reverse(),
+          })
+        }
+        for (const other of platforms.get(station) || []) {
+          const edge = { kind: 'transfer', time: c.transfer + c.wait, station }
+          this.link(other.id, id, { ...edge, line })
+          this.link(id, other.id, { ...edge, line: other.line })
+        }
+        if (!platforms.has(station)) platforms.set(station, [])
+        prev = { id, line, station }
+        platforms.get(station).push(prev)
+      }
+    }
   }
   link(a, b, attrs) {
     const edge = { a, b, ...attrs }
@@ -142,6 +212,9 @@ class Planner {
       const [u, t] = queue.pop()
       if (t !== cost[u]) continue
       for (const e of rows[u]) {
+        if (mode === 'rail') {
+          if (e.kind !== 'ride' && e.kind !== 'transfer') continue
+        } else if (mode !== 'fast' && e.kind !== 'walk') continue
         const v = reverse ? e.a : e.b
         const alt = t + e.time * (mode === 'shade' && !this.shaded(e, hour) ? 2 : 1)
         if (alt < cost[v]) {
@@ -156,6 +229,16 @@ class Planner {
     this.cache.set(key, result)
     return result
   }
+  betweenStations(from, to) {
+    let best = null
+    for (const a of this.platforms.get(from) || []) {
+      for (const b of this.platforms.get(to) || []) {
+        const r = this.route(a.id, b.id, 'rail')
+        if (r && (!best || r.time < best.time)) best = r
+      }
+    }
+    return best
+  }
   route(a, b, mode = 'walk', hour = 12) {
     const { cost, via } = this.search(a, mode, hour)
     if (!Number.isFinite(cost[b])) return null
@@ -163,14 +246,24 @@ class Planner {
       steps: [],
       time: 0,
       walk: 0,
+      enter: 0,
+      wait: 0,
+      ride: 0,
+      exit: 0,
+      transfer: 0,
       sun: 0,
     }
     for (let v = b; v !== a; v = via[v].a) r.steps.push(via[v])
     r.steps.reverse()
     for (const e of r.steps) {
       r.time += e.time
-      r.walk += e.m
-      if (!this.shaded(e, hour)) r.sun += e.time
+      if (e.kind === 'walk') {
+        r.walk += e.m
+        if (!this.shaded(e, hour)) r.sun += e.time
+      } else if (e.kind === 'enter' || e.kind === 'transfer') {
+        r.wait += this.cfg.wait
+        r[e.kind] += e.time - this.cfg.wait
+      } else r[e.kind] += e.time
     }
     return r
   }
