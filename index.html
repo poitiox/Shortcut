@@ -1,16 +1,545 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Shortcut 生活半径</title>
-  </head>
-  <body>
-    <main>
-      <h1>Shortcut 生活半径</h1>
-      <p id="status"></p>
-    </main>
-    <script src="data/map.js"></script>
-    <script src="src/app.js"></script>
-  </body>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Shortcut · 生活半径 | 深圳南山 · 步行与地铁</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #31233e;
+      font:
+        15px/1.55 'Microsoft YaHei',
+        sans-serif;
+      --teal: #582598;
+      --light: #eee4fc;
+      background: #f6efdf;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 11px 14px;
+      border-radius: 14px;
+    }
+    button:hover {
+      filter: brightness(0.96);
+      background-color: #ede3f8;
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    svg {
+      display: block;
+    }
+    #map {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+    #map:active {
+      cursor: grabbing;
+    }
+    .poi {
+      cursor: pointer;
+    }
+    .poi:hover text {
+      fill: #582598;
+    }
+    .poi:hover circle {
+      stroke-width: 4;
+    }
+    #dock {
+      position: fixed;
+      top: 26px;
+      left: 26px;
+      width: 385px;
+      max-width: calc(100% - 32px);
+      pointer-events: none;
+    }
+    #search,
+    #panel,
+    #locate {
+      background: white;
+      box-shadow:
+        0 4px 16px #133a4020,
+        0 1px 3px #31233e19;
+      pointer-events: auto;
+    }
+    #search {
+      display: flex;
+      align-items: center;
+      border-radius: 19px;
+      height: 60px;
+      padding: 0 10px 0 16px;
+      gap: 11px;
+    }
+    #search input {
+      flex: 1;
+      outline: none;
+      font-size: 16px;
+    }
+    #search:focus-within {
+      box-shadow:
+        0 0 0 2px #7440ae,
+        0 4px 18px #3454;
+    }
+    #logo {
+      background: #492379;
+      border-radius: 11px;
+      padding: 5px;
+      color: white;
+    }
+    #search button {
+      padding: 9px;
+    }
+    #locate {
+      position: fixed;
+      bottom: 36px;
+      right: 26px;
+      border-radius: 17px;
+      color: #542588;
+      width: 52px;
+      height: 52px;
+    }
+    #panel {
+      border-radius: 22px;
+      margin-top: 12px;
+      padding: 20px;
+      max-height: calc(100dvh - 124px);
+      overflow: auto;
+      scrollbar-width: thin;
+    }
+    #panel:empty {
+      display: none;
+    }
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h2 {
+      font-size: 21px;
+      letter-spacing: -0.5px;
+      line-height: 1.35;
+    }
+    h3 {
+      font-size: 15px;
+      margin: 17px 0 8px;
+    }
+    p,
+    small,
+    .muted {
+      color: #72677c;
+      font-size: 13px;
+      font-weight: 400;
+    }
+    p {
+      margin: 7px 0 12px;
+    }
+    .head,
+    .row,
+    .actions,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .head {
+      justify-content: space-between;
+      margin-bottom: 13px;
+    }
+    .head button,
+    .soft {
+      background: #f3edf8;
+    }
+    .head button {
+      padding: 8px;
+      border-radius: 50%;
+    }
+    .head small {
+      color: var(--teal);
+      display: block;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .categories {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .categories button {
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 14px;
+    }
+    .row {
+      padding: 12px 0;
+      width: 100%;
+      border-radius: 0;
+      text-align: left;
+      border-top: 1px solid #ece4ef;
+      justify-content: flex-start;
+    }
+    .row span {
+      flex: 1;
+    }
+    .row small {
+      display: block;
+      margin-top: 2px;
+    }
+    .glyph {
+      padding: 9px;
+      border-radius: 13px;
+      color: #582598;
+      background: #eee4fc;
+    }
+    .actions > * {
+      flex: 1;
+    }
+    .primary,
+    .primary:hover {
+      background: #582598;
+      color: white;
+    }
+    .wide {
+      width: 100%;
+      margin-top: 12px;
+    }
+    .box {
+      background: #f4eff7;
+      border-radius: 15px;
+      padding: 13px;
+      margin: 10px 0;
+    }
+    label {
+      justify-content: space-between;
+      margin: 8px 0;
+      font-size: 14px;
+    }
+    label input,
+    label select {
+      background: #fff;
+      border: 1px solid #e0d6eb;
+      padding: 7px 9px;
+      border-radius: 9px;
+      width: 48%;
+    }
+    input[type='range'] {
+      width: 100%;
+      accent-color: #582598;
+      padding: 0;
+    }
+    .options {
+      display: flex;
+      gap: 6px;
+      margin: 12px 0;
+    }
+    .options button {
+      flex: 1;
+      flex-direction: column;
+      padding: 10px 0;
+      background: #f6f1f4;
+      border: 1.5px solid transparent;
+      font-size: 13px;
+      gap: 1px;
+    }
+    .options strong {
+      font-size: 18px;
+    }
+    .options .active {
+      border-color: var(--teal);
+      background: var(--light);
+      color: var(--teal);
+    }
+    .good {
+      color: #542588;
+      background: #eee4fc;
+      padding: 11px 13px;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    .warn {
+      color: #90500c;
+      background: #fff4df;
+    }
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 0;
+      font-size: 14px;
+    }
+    .step b {
+      background: #f5eefb;
+      color: #582598;
+      border-radius: 50%;
+      text-align: center;
+      min-width: 25px;
+      line-height: 25px;
+    }
+    #note {
+      position: fixed;
+      bottom: 6px;
+      right: 10px;
+      color: #506763;
+      font-size: 11px;
+      background: #ffffffcf;
+      border-radius: 5px;
+      padding: 1px 6px;
+      pointer-events: none;
+    }
+    @media (max-width: 700px) {
+      #dock {
+        top: 14px;
+        left: 16px;
+        width: calc(100% - 32px);
+      }
+      #search {
+        height: 54px;
+      }
+      #panel {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        border-radius: 24px 24px 0 0;
+        padding: 16px 20px 24px;
+        max-height: 54dvh;
+      }
+      #panel.searching {
+        top: 68px;
+        bottom: auto;
+        left: 16px;
+        width: calc(100% - 32px);
+        border-radius: 18px;
+        max-height: 70dvh;
+      }
+      #locate {
+        right: 16px;
+        bottom: 32px;
+      }
+      body.open #locate {
+        display: none;
+      }
+      body.open #note {
+        top: 74px;
+        bottom: auto;
+      }
+      body.find #note {
+        display: none;
+      }
+      .options {
+        margin: 7px 0;
+      }
+    }
+    #note {
+      pointer-events: auto;
+    }
+    a {
+      color: #512883;
+      text-decoration: none;
+    }
+    .compare {
+      display: block;
+      text-align: center;
+      font-size: 14px;
+      margin: 14px 0;
+    }
+
+    #search,
+    #panel,
+    #locate {
+      background: #fffdf7;
+      box-shadow:
+        0 8px 24px #36204e21,
+        0 2px 3px #31163714;
+      border: 1px solid #44245e24;
+    }
+    #search {
+      border-radius: 30px;
+      padding-left: 8px;
+    }
+    #logo,
+    #locate,
+    .primary,
+    .primary:hover {
+      background: #38214f;
+      color: #e1fc75;
+    }
+    #logo {
+      border-radius: 50%;
+      padding: 9px;
+      transform: rotate(-9deg);
+    }
+    #locate {
+      border-radius: 50%;
+      border: 3px solid #fffdf7;
+    }
+    #search input::placeholder {
+      color: #77687e;
+    }
+    #panel {
+      border-radius: 12px 25px 12px 12px;
+    }
+    .actions button,
+    .wide,
+    .box,
+    .options button,
+    .good,
+    .glyph {
+      border-radius: 10px;
+    }
+    .options .active {
+      background: #3d235a;
+      color: #fffdf5;
+      border-color: #3d235a;
+    }
+    .options .active small {
+      color: #e5d9f1;
+    }
+    .options .active strong {
+      color: #dffa75;
+    }
+    .options strong,
+    #minutes,
+    #hour {
+      font-family: Georgia, 'Microsoft YaHei', sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    #minutes,
+    #hour {
+      font-size: 20px;
+      color: #56278b;
+    }
+    .good:not(.warn) {
+      background: #eaf5b9;
+      color: #3e3343;
+    }
+    #note {
+      background: #fffdf7ee;
+      color: #514258;
+    }
+    input[type='range'] {
+      accent-color: #6e32ba;
+      cursor: pointer;
+    }
+    .head small {
+      letter-spacing: 0.5px;
+    }
+    @media (max-width: 700px) {
+      #panel:not(.searching) {
+        border-radius: 24px 24px 0 0;
+      }
+      #panel.searching {
+        border-radius: 17px;
+      }
+    }
+    #terrain {
+      position: fixed;
+      width: 100%;
+      height: 100%;
+      inset: 0;
+    }
+    #panel {
+      overscroll-behavior: contain;
+    }
+    #directory-status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: #62546e;
+    }
+    #directory-status button {
+      padding: 5px 10px;
+      color: #582598;
+    }
+    #panel .options button {
+      min-width: 0;
+    }
+    label input[type='file'] {
+      width: 58%;
+    }
+    #panel.opposite {
+      position: fixed;
+      top: 86px;
+      right: 26px;
+      width: 385px;
+    }
+    @media (max-width: 700px) {
+      #panel.opposite {
+        top: 66px;
+        bottom: auto;
+        width: 100%;
+        max-height: calc(50dvh - 78px);
+        border-radius: 0 0 20px 20px;
+      }
+    }
+  </style>
+  <canvas id="terrain"></canvas
+  ><svg
+    id="map"
+    tabindex="0"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-label="深圳南山离线地图，可用加减键、滚轮、双击或双指缩放，单击或长按选点"
+  ></svg>
+  <button id="locate" aria-label="定位与附近探索" title="定位与附近探索" data-a="loc"></button>
+  <div id="note">
+    Shortcut ·
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+      >© OpenStreetMap 贡献者</a
+    >
+    · 时间估算
+  </div>
+  <div id="dock">
+    <div id="search">
+      <div id="logo">
+        <svg width="23" height="23" viewBox="0 0 24 24">
+          <path
+            d="M3 19 10 4h10l-4 7H9l-4 8h10l6-9"
+            fill="none"
+            stroke="white"
+            stroke-width="2.6"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <input
+        id="q"
+        placeholder="搜索地点、地铁站、餐饮和店铺"
+        aria-label="搜索地点"
+        autocomplete="off"
+      /><button id="go" aria-label="搜索" data-a="search"></button>
+    </div>
+    <section id="panel" aria-live="polite"></section>
+  </div>
+  <script src="data/map.js"></script>
+  <script src="src/planner.js"></script>
+  <script src="src/service.js"></script>
+  <script src="src/map.js"></script>
+  <script src="src/app.js"></script>
+  <script src="src/markers.js"></script>
+  <script src="src/viewport.js"></script>
 </html>

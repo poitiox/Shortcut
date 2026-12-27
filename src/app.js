@@ -1,1 +1,185 @@
-document.getElementById('status').textContent = '已加载 ' + atlas.places.length + ' 个周边地点'
+/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale */
+const $ = (id) => document.getElementById(id),
+  map = $('map'),
+  panel = $('panel'),
+  q = $('q')
+const icons = {
+  shop: 'M4 10v11h16V10M3 10l2-7h14l2 7M3 10q3 5 6 0 3 5 6 0 3 5 6 0M9 21v-6h6v6',
+  rail: 'M5 17h14V4H5ZM5 11h14M9 7h6M8 14h1m6 0h1M8 17l-3 4m11-4 3 4',
+  loc: 'M12 1v4m0 14v4M1 12h4m14 0h4M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  search: 'M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0m-2 5 6 6',
+  close: 'M6 6l12 12M6 18 18 6',
+  arrow: 'm9 5 7 7-7 7',
+  food: 'M4 3v6q0 4 6 0V3M7 3v18M18 21V3q-6 4-4 11h4',
+  pin: 'M12 22Q-3 8 7 4a8 8 0 0 1 10 0Q27 8 12 22M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  uni: 'm2 8 10-5 10 5H2m3 4v6m5-6v6m4-6v6m5-6v6M2 21h20',
+  route: 'M4 19h12a4 4 0 0 0 0-8H8a3 3 0 0 1 0-6h10m-3-3 4 3-4 3',
+  check: 'M4 12l5 5L20 5',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
+  tree: 'M12 21v-6M12 2 5 11h3l-5 5h18l-5-5h3Z',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1 1m14 14 1 1M4 20l1-1M19 5l1-1',
+}
+function icon(k, n = 20) {
+  return (
+    '<svg width="' +
+    n +
+    '" height="' +
+    n +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    icons[k] +
+    '"/></svg>'
+  )
+}
+$('go').innerHTML = icon('search', 22)
+$('locate').innerHTML = icon('loc', 26)
+const places = [
+  ['致腾楼', 202, 653, 'uni', '深圳大学沧海校区 · 楼位按校图比对'],
+  ['深圳清华大学研究院', 825, 356, 'uni', '高新南九道附近 · 楼体位置，入口待核实'],
+  ['图书馆南馆', 116, 57, 'uni', '深圳大学 · 粤海校区'],
+  ['致诚门', 497, 570, 'pin', '校图所示 · 通行待核实'],
+  ['南校区餐厅', 593, 190, 'food', '校内餐饮 · 营业待核实'],
+  ['草原羊面馆', 867, 550, 'food', '周边面食 · 营业待核实'],
+  ['星巴克', 518, 601, 'food', '咖啡 · 营业待核实'],
+  ['上文山湖', -117, 134, 'tree', '粤海校区'],
+  ['致理楼', 524, 372, 'uni', '沧海校区'],
+  ['湾区创新大厦', 795, 430, 'uni', '粤兴五道附近'],
+  ['南区运动广场', 367, 128, 'tree', '运动场地'],
+  ['致远门', 372, 323, 'pin', '校图所示 · 通行待核实'],
+  ['深圳清华大学研究院其他楼址', 825, 356, 'uni', '楼址未确认 · 请核对具体大楼'],
+  ['致恒门', 342, 730, 'pin', '校图所示 · 通行待核实'],
+  ['致信楼', 298, 487, 'uni', '沧海校区'],
+  ['听山餐厅', -102, 348, 'food', '校内餐饮 · 营业待核实'],
+]
+let state = '',
+  start = 0,
+  end = 1,
+  chosen = 1,
+  swapping = false,
+  next = 0
+const esc = (s) =>
+  String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+const placeName = (i) => places[i][0],
+  xy = (i) => places[i].slice(1, 3)
+extendPlaces(places)
+const manualIds = new Set()
+let manualCount = 0
+function center() {
+  stopMotion()
+  draw()
+}
+const btn = (a, t, cl = 'soft', attributes = '') =>
+  '<button data-a="' + a + '" class="' + cl + '" ' + attributes + '>' + t + '</button>'
+const main = (a, t) => btn(a, t, 'primary wide')
+const row = (a, k, t, s) =>
+  btn(
+    a,
+    '<div class="glyph">' +
+      icon(k) +
+      '</div><span>' +
+      t +
+      '<small>' +
+      s +
+      '</small></span>' +
+      icon('arrow', 16),
+    'row',
+  )
+const head = (title, tag, back = 'home') =>
+  '<div class="head"><div><small>' +
+  tag +
+  '</small><h2>' +
+  title +
+  '</h2></div><button data-a="' +
+  back +
+  '" aria-label="关闭">' +
+  icon('close') +
+  '</button></div>'
+const msg = (s, w = false) => '<div class="good ' + (w ? 'warn' : '') + '">' + s + '</div>'
+function placeRow(i) {
+  return row('p' + i, places[i][3], placeName(i), places[i][4])
+}
+function results() {
+  const term = q.value.trim()
+  const ids = places.map((_, i) => i).filter((i) => placeName(i).includes(term))
+  panel.scrollTop = 0
+  panel.innerHTML =
+    head(
+      term ? '搜索结果' : '常用地点',
+      '深圳大学周边 · ' + (swapping ? '选择起点' : '含地铁站') + '',
+    ) +
+    (ids.length
+      ? ids
+          .slice(0, term ? ids.length : 6)
+          .map(placeRow)
+          .join('')
+      : '<p>没有匹配地点，请换个关键词或点击地图选点。</p>' + btn('home', '返回地图'))
+}
+function show(s) {
+  if (!['search', 'place'].includes(s)) swapping = false
+  clearTimeout(tap)
+  state = s
+  panel.className = s === 'search' ? 'searching' : ''
+  document.body.className = s ? 'open ' + (s === 'search' ? 'find' : '') : ''
+  if (s !== 'search') {
+    q.blur()
+    q.value = ''
+  }
+  panel.scrollTop = 0
+  if (!s) panel.innerHTML = ''
+  if (s === 'search') results()
+  if (s === 'loc')
+    panel.innerHTML =
+      head(placeName(start), '当前起点') +
+      row('search', 'search', '选择目的地', '搜索校内与周边地点') +
+      main('home', '返回地图')
+  if (s === 'place')
+    panel.innerHTML =
+      head(placeName(chosen), '地点详情') +
+      '<p>' +
+      places[chosen][4] +
+      '</p>' +
+      (chosen === 12
+        ? msg('入口尚未核实，暂不提供步行规划。', true)
+        : '<div class="actions">' + btn('start', '设为起点') + '</div>')
+
+  center()
+}
+function act(a) {
+  if (/^p\d+$/.test(a)) {
+    chosen = +a.slice(1)
+    show('place')
+    return
+  }
+  if (a === 'search') {
+    q.focus()
+    show('search')
+    return
+  }
+  if (a === 'start') {
+    start = chosen
+    next = start
+    show('loc')
+    return
+  }
+  if (a === 'home') return show('')
+  show(a)
+}
+document.addEventListener('click', (e) => {
+  let b = e.target.closest('[data-a]')
+  if (b) act(b.dataset.a)
+})
+q.onfocus = () => show('search')
+q.oninput = results
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') act('home')
+  if (e.key === 'Enter' && document.activeElement === q) panel.querySelector('.row')?.click()
+})
+function selectPoint(x, y) {
+  const point = [(x - dx) / scale, (y - dy) / scale]
+  if (!inArea(point)) return
+  // 已用作起终点的位置不能被下一次点选覆盖。
+  chosen = [...manualIds].find((i) => ![start, end, next].includes(i)) ?? places.length
+  manualIds.add(chosen)
+  snaps.delete(chosen)
+  places[chosen] = ['地图选点 ' + ++manualCount, ...point, 'pin', '手动选择的位置']
+  show('place')
+}
