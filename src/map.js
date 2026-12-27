@@ -1,4 +1,4 @@
-/* global dx, scale, dy, positionMarkers, finishView, state, planner, metric, lineColors */
+/* global dx, scale, dy, positionMarkers, finishView, state, planner, metric, lineColors, hour, plans, mode, start, end, xy, anchor */
 
 'use strict'
 const canvas = document.getElementById('terrain'),
@@ -155,6 +155,19 @@ function render(ctx, scale, ox, oy, w, h, dpr, baseOnly) {
         ctx.translate(0, 2)
         ctx.fill(path)
         ctx.translate(0, -2)
+        if (state === 'route' && height) {
+          ctx.save()
+          ctx.translate(
+            Math.max(
+              -90,
+              Math.min(90, (Math.tan(((hour - 12.4) * Math.PI) / 12) * height) / 0.924),
+            ),
+            -height * 0.414,
+          )
+          ctx.fillStyle = '#402e6529'
+          ctx.fill(path)
+          ctx.restore()
+        }
         ctx.translate(0, -raised)
         ctx.fillStyle = color
         ctx.fill(path)
@@ -210,6 +223,33 @@ function render(ctx, scale, ox, oy, w, h, dpr, baseOnly) {
         lineColors[line] + '99',
         2,
       )
+  }
+  if (state === 'route' && plans[mode]) {
+    const p = planner.pos,
+      plan = plans[mode]
+    const coords = (e) => [p[e.a], ...(e.pts || []), p[e.b]]
+    for (const other of plans)
+      if (other !== plan) for (const e of other.steps) stroke(coords(e), '#998ea4', 3)
+    for (const e of plan.steps) stroke(coords(e), '#fffdf9', 9)
+    for (const e of plan.steps)
+      stroke(
+        coords(e),
+        e.kind === 'ride' ? lineColors[e.line] : '#6027a9',
+        5,
+        e.kind === 'walk' || e.kind === 'ride' ? [] : [3, 6],
+      )
+    if (plan.mode !== 'rail')
+      for (const i of [start, end]) stroke([xy(i), p[anchor(i).id]], '#563270', 3, [3, 6])
+    for (const e of plan.steps)
+      if (e.kind === 'ride') {
+        ctx.beginPath()
+        ctx.arc(...p[e.b], 4 / scale, 0, Math.PI * 2)
+        ctx.fillStyle = 'white'
+        ctx.fill()
+        ctx.lineWidth = 2 / scale
+        ctx.strokeStyle = lineColors[e.line]
+        ctx.stroke()
+      }
   }
   ctx.restore()
 }
