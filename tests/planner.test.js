@@ -121,3 +121,28 @@ test('偏离已有路段的轨迹计数去重并合并反向记录', () => {
     null,
   )
 })
+
+test('Three independent samples shorten both directions only while the reviewed path is open', () => {
+  const graph = build()
+  const points = Array.from({ length: 11 }, (_, i) => [i * 30, 0])
+  const records = [0, 1, 2].map((offset) => {
+    const trace = points.map(([x, y]) => [x, y + offset])
+    if (offset === 1) trace.reverse()
+    const pts = detect(graph, trace)
+    assert.ok(pts)
+    return { id: JSON.stringify(pts), pts }
+  })
+  const [candidate] = group([...records, records[0]])
+  assert.equal(candidate.count, 3)
+  const times = () => [
+    graph.route(0, 3).time,
+    graph.route(3, 0).time,
+    graph.search(3, 'walk', 12, true).cost[0],
+  ]
+  assert.deepEqual(times(), [8, 8, 8])
+  assert.ok(graph.shortcut(candidate.pts))
+  assert.deepEqual(times(), [4, 4, 4])
+  assert.equal(graph.route(0, 3, 'base').time, 8)
+  graph.clear()
+  assert.deepEqual(times(), [8, 8, 8])
+})
