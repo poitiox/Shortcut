@@ -1,4 +1,4 @@
-/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale */
+/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale, directoryStatus, refreshDirectory */
 const $ = (id) => document.getElementById(id),
   map = $('map'),
   panel = $('panel'),
@@ -94,18 +94,66 @@ const head = (title, tag, back = 'home') =>
   icon('close') +
   '</button></div>'
 const msg = (s, w = false) => '<div class="good ' + (w ? 'warn' : '') + '">' + s + '</div>'
+const normalizeSearch = (text) =>
+  text
+    .toLowerCase()
+    .replace(/地铁站/g, '站')
+    .replace(/[\s·-]/g, '')
+const business = (i) => ['food', 'shop'].includes(places[i][3])
 function placeRow(i) {
-  return row('p' + i, places[i][3], placeName(i), places[i][4])
+  const distance = Math.round(metric(xy(start), xy(i)))
+  return row(
+    'p' + i,
+    places[i][3],
+    placeName(i),
+    places[i][4] + (business(i) ? ' · 直线 ' + distance + ' 米' : ''),
+  )
+}
+function relatedPlaces(id) {
+  if (!business(id)) return ''
+  const same = places
+    .map((_, i) => i)
+    .filter((i) => i !== id && business(i) && metric(xy(i), xy(id)) < 25)
+  return same.length ? '<p>同楼或相邻店铺</p>' + same.map(placeRow).join('') : ''
 }
 function results() {
-  const term = q.value.trim()
-  const ids = places.map((_, i) => i).filter((i) => placeName(i).includes(term))
+  const term = normalizeSearch(q.value.trim())
+  const ids = places
+    .map((_, i) => i)
+    .filter((i) => !manualIds.has(i) || [start, end, next, chosen].includes(i))
+    .filter((i) => {
+      const aliases = [1, 12].includes(i)
+        ? '清华研究院清华大学研究所'
+        : places[i][3] === 'food'
+          ? '餐饮美食吃饭'
+          : places[i][3] === 'shop'
+            ? '生活店铺'
+            : ''
+      return normalizeSearch(placeName(i) + aliases + places[i][4]).includes(term)
+    })
+  if (term) {
+    const rank = (i) =>
+      [term, term + '站'].includes(normalizeSearch(placeName(i)))
+        ? 0
+        : normalizeSearch(placeName(i)).startsWith(term)
+          ? 1
+          : 2
+    ids.sort((a, b) => rank(a) - rank(b) || metric(xy(start), xy(a)) - metric(xy(start), xy(b)))
+  }
   panel.scrollTop = 0
   panel.innerHTML =
     head(
       term ? '搜索结果' : '常用地点',
       '深圳大学周边 · ' + (swapping ? '选择起点' : '含地铁站') + '',
     ) +
+    directoryStatus() +
+    (!term
+      ? '<div class="categories">' +
+        ['餐饮', '咖啡', '便利店', '超市', '药店', '生活']
+          .map((t) => btn('find-' + t, t))
+          .join('') +
+        '</div>'
+      : '') +
     (ids.length
       ? ids
           .slice(0, term ? ids.length : 6)
@@ -139,14 +187,20 @@ function show(s) {
       '</p>' +
       (chosen === 12
         ? msg('入口尚未核实，暂不提供步行规划。', true)
-        : '<div class="actions">' + btn('start', '设为起点') + '</div>')
-
+        : '<div class="actions">' + btn('start', '设为起点') + '</div>') +
+      relatedPlaces(chosen)
   center()
 }
 function act(a) {
+  if (a === 'retry-directory') return refreshDirectory()
   if (/^p\d+$/.test(a)) {
     chosen = +a.slice(1)
     show('place')
+    return
+  }
+  if (a.startsWith('find-')) {
+    q.value = a.slice(5)
+    results()
     return
   }
   if (a === 'search') {

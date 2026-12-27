@@ -24,7 +24,7 @@ function extendPlaces(list) {
   const south = stations.get('深大南')
   if (south) south[4] += '· 白石路东侧，学府路与高新南十道路口北侧'
   list.push(...stations.values())
-  mergePlaces(list, atlas.places)
+  if (location.protocol === 'file:') mergePlaces(list, atlas.places)
 }
 function mergePlaces(list, entries) {
   for (const p of entries) {
