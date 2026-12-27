@@ -1,5 +1,5 @@
 /* global dx, scale, dy, positionMarkers, finishView, state, planner, metric, lineColors, hour, plans, mode, start, end, xy, anchor */
-
+/* global visibleRoads */
 'use strict'
 const canvas = document.getElementById('terrain'),
   ctx = canvas.getContext('2d')
@@ -223,6 +223,19 @@ function render(ctx, scale, ox, oy, w, h, dpr, baseOnly) {
         lineColors[line] + '99',
         2,
       )
+  }
+  if (['reach', 'near'].includes(state)) {
+    ctx.beginPath()
+    for (const [a, b] of visibleRoads) {
+      ctx.moveTo(...a)
+      ctx.lineTo(...b)
+    }
+    ctx.lineWidth = Math.max(26, 6 / scale)
+    ctx.strokeStyle = '#8b46d941'
+    ctx.stroke()
+    ctx.lineWidth = Math.max(3, 1 / scale)
+    ctx.strokeStyle = '#7133bdad'
+    ctx.stroke()
   }
   if (state === 'route' && plans[mode]) {
     const p = planner.pos,
