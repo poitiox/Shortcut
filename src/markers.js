@@ -1,5 +1,5 @@
-/* global map, icon, places, start, state, chosen, manualIds, next, end */
-/* global dx, dy, scale, baseScale, esc, plans, mode, planner, minutes, radius, mealIds */
+/* global map, icon, places, start, end, state, chosen, mealIds, recording, manualIds, next */
+/* global minutes, radius, plans, mode, planner, dx, dy, scale, baseScale, esc */
 'use strict'
 const circle = (x, y, r, c) =>
   '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + c + '"/>'
@@ -95,6 +95,7 @@ function prepareMarkers() {
         )
     }
     if (
+      recording() ||
       (active && !focus) ||
       (manualIds.has(i) && ![start, end, next, chosen].includes(i)) ||
       (foodIds && !foodIds.has(i) && i !== start && i !== next) ||

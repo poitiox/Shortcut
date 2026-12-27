@@ -1,4 +1,7 @@
-/* global extendPlaces, metric, inArea, snaps, stopMotion, draw, tap, dx, dy, scale, directoryStatus, refreshDirectory, optionsFor, routeContent, fit, planner, anchor, journeyMinutes, reachableSegments, isMealBudgetValid */
+/* global extendPlaces, optionsFor, anchor, metric, routeContent, trace:writable */
+/* global planner, journeyMinutes, reachableSegments, isMealBudgetValid, stopWatch, fixToken:writable, records, trackPanel */
+/* global trackAction, inArea, snaps, stopMotion, fit, draw, tap, dx, dy, scale */
+/* global directoryStatus, refreshDirectory */
 const $ = (id) => document.getElementById(id),
   map = $('map'),
   panel = $('panel'),
@@ -72,6 +75,7 @@ const placeName = (i) => places[i][0],
 extendPlaces(places)
 const manualIds = new Set()
 let manualCount = 0
+const recording = () => ['walking', 'preview', 'inspect', 'verify', 'reject'].includes(state)
 function route() {
   plans = optionsFor(start, end, hour, walkOnly)
   if (mode >= plans.length) mode = 0
@@ -98,6 +102,7 @@ function coverage() {
 }
 
 function center() {
+  if (recording() && trace.length) return fit(trace)
   if (state === 'route' && plans[mode]) {
     const all = [xy(start), xy(end)]
     for (const e of plans[mode].steps)
@@ -260,6 +265,9 @@ function updateReach() {
 function show(s) {
   if (s === 'place' && !swapping && state !== 'place' && state !== 'route')
     walkOnly = (state === 'near' || state === 'reach') && travel === 'walk'
+  if (state === 'walking' && s !== 'walking') stopWatch()
+  if (state === 'loc' && s !== 'loc') fixToken++
+  if (!['walking', 'preview', 'inspect', 'verify', 'reject'].includes(s)) trace = []
   if (!['search', 'place'].includes(s)) swapping = false
   clearTimeout(tap)
   state = s
@@ -274,11 +282,13 @@ function show(s) {
   if (s === 'search') results()
   if (s === 'loc')
     panel.innerHTML =
-      head(placeName(start), '当前起点') +
+      head(placeName(start), '当前起点 · 点击下方按钮获取定位') +
       row('reach', 'clock', '时间可达范围', '按时间查看沿路网可达的地点') +
       row('search', 'search', '选择目的地', '搜索校内与周边地点') +
       row('near', 'clock', '附近吃什么', '按往返和停留时间筛选餐饮') +
-      main('home', '返回地图')
+      row('record', 'route', '贡献步行轨迹', '设备定位或导入 GPX') +
+      row('review', 'check', '近路核验', '本机维护 · ' + records.length + ' 条记录') +
+      main('gps', '获取我的位置')
   if (s === 'reach') {
     panel.innerHTML =
       head('时间可达范围', '从 ' + placeName(start) + ' 出发 · 单程估算', 'loc') +
@@ -290,6 +300,11 @@ function show(s) {
       '<div id="hits"></div>'
     updateReach()
   }
+  if (s === 'deny')
+    panel.innerHTML =
+      head('无法定位', '定位权限未开启') +
+      msg('可点击地图设置起点，或搜索地点手动选择。', true) +
+      main('search', '手动选点')
   if (s === 'place')
     panel.innerHTML =
       head(placeName(chosen), '地点详情') +
@@ -303,6 +318,8 @@ function show(s) {
           btn('plan', icon('route') + '去这里', 'primary') +
           '</div>') +
       relatedPlaces(chosen)
+  if (s === 'outside')
+    panel.innerHTML = head('当前位置超出地图范围', '离线区域有限') + main('search', '手动选择起点')
   if (s === 'route') route()
   if (s === 'near') {
     if (!isMealBudgetValid(budget, stay)) {
@@ -342,10 +359,13 @@ function show(s) {
       '</select></label></div><div id="list"></div>'
     refresh()
   }
+  trackPanel(s)
   if (s !== 'reach' && s !== 'near') center()
 }
 function act(a) {
   if (a === 'retry-directory') return refreshDirectory()
+  if (a !== 'gps') fixToken++
+  if (trackAction(a)) return
   if (a === 'fast' || a === 'walk') {
     travel = a
     show(state)
@@ -442,7 +462,7 @@ panel.onchange = (e) => {
 }
 function selectPoint(x, y) {
   const point = [(x - dx) / scale, (y - dy) / scale]
-  if (!inArea(point)) return
+  if (!inArea(point) || recording()) return
   // 已用作起终点的位置不能被下一次点选覆盖。
   chosen = [...manualIds].find((i) => ![start, end, next].includes(i)) ?? places.length
   manualIds.add(chosen)
