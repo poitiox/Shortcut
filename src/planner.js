@@ -191,6 +191,22 @@ class Planner {
     }
     return best
   }
+  shortcut(pts) {
+    const a = this.snap(pts[0], 45),
+      b = this.snap(pts.at(-1), 45)
+    if (!a || !b || a.id === b.id) return false
+    const m = pts.slice(1).reduce((s, p, i) => s + metric(pts[i], p), a.m + b.m)
+    const e = { kind: 'walk', name: '已核验近路', m, time: m / this.cfg.speed, custom: true }
+    this.link(a.id, b.id, { ...e, pts })
+    this.link(b.id, a.id, { ...e, pts: pts.slice().reverse() })
+    this.cache.clear()
+    return true
+  }
+  clear() {
+    for (const rows of [this.adj, this.rev])
+      for (let i = 0; i < rows.length; i++) rows[i] = rows[i].filter((e) => !e.custom)
+    this.cache.clear()
+  }
   shaded(e, hour) {
     if (e.covered) return true
     if (e.hour !== hour) {
@@ -214,7 +230,7 @@ class Planner {
       for (const e of rows[u]) {
         if (mode === 'rail') {
           if (e.kind !== 'ride' && e.kind !== 'transfer') continue
-        } else if (mode !== 'fast' && e.kind !== 'walk') continue
+        } else if ((mode !== 'fast' && e.kind !== 'walk') || (mode === 'base' && e.custom)) continue
         const v = reverse ? e.a : e.b
         const alt = t + e.time * (mode === 'shade' && !this.shaded(e, hour) ? 2 : 1)
         if (alt < cost[v]) {
@@ -268,4 +284,45 @@ class Planner {
     return r
   }
 }
-if (typeof module !== 'undefined') module.exports = { Planner }
+function segmentDistance(p, a, b) {
+  const x = b[0] - a[0],
+    y = b[1] - a[1]
+  const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1)))
+  return metric(p, [a[0] + x * t, a[1] + y * t])
+}
+function detect(g, pts) {
+  let first = -1,
+    best = null
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]
+    const on = g.edges.some(([a, b]) => segmentDistance(p, g.pos[a], g.pos[b]) <= 16)
+    if (!on) continue
+    if (first >= 0 && i - first >= 3 && metric(p, pts[first]) > 40) {
+      const sub = pts.slice(first, i + 1)
+      if (
+        sub.every((q, j) => !j || metric(q, sub[j - 1]) <= 50) &&
+        (!best || sub.length > best.length)
+      )
+        best = sub
+    }
+    first = i
+  }
+  return best
+}
+function group(records) {
+  const result = [],
+    seen = new Set()
+  for (const { id, pts } of records) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const match = (q) =>
+      metric(q[0], pts[0]) < 25 &&
+      metric(q.at(-1), pts.at(-1)) < 25 &&
+      metric(q[Math.floor(q.length / 2)], pts[Math.floor(pts.length / 2)]) < 35
+    const prior = result.find((r) => match(r.pts) || match(r.pts.slice().reverse()))
+    if (prior) prior.count++
+    else result.push({ id, pts, count: 1 })
+  }
+  return result.sort((a, b) => b.count - a.count)
+}
+if (typeof module !== 'undefined') module.exports = { Planner, detect, group }
