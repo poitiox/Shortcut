@@ -1,0 +1,10 @@
+node_modules/
+dist/
+api/places.json
+.build/
+.test-results/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
